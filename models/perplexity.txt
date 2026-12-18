@@ -1,0 +1,4 @@
+qwen3.5-4b-bf16.gguf                     Final estimate: PPL = 9.3844 +/- 0.19740
+qwen3.5-4b-A-q4_0-speed.gguf             Final estimate: PPL = 9.7042 +/- 0.20470
+qwen3.5-4b-B-mobile-mix.gguf             Final estimate: PPL = 9.4665 +/- 0.19906
+qwen3.5-4b-C-q4_k_m-ref.gguf             Final estimate: PPL = 9.5112 +/- 0.19978

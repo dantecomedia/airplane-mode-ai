@@ -1,0 +1,34 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.airplanemodeai.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.airplanemodeai.app"
+        minSdk 31
+        targetSdk 35
+        versionCode 5
+        versionName "1.0"
+        ndk { abiFilters "arm64-v8a" }
+    }
+    signingConfigs {
+        release {
+            storeFile file(project.property("ksFile"))
+            storePassword project.property("ksPass")
+            keyAlias project.property("ksAlias")
+            keyPassword project.property("ksPass")
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    // The engine is an executable shipped as libllamaserver.so; it must be extracted to disk to run.
+    packaging { jniLibs { useLegacyPackaging true } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

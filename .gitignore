@@ -1,0 +1,12 @@
+# Model weights are published on Hugging Face, not in git (files exceed GitHub limits)
+models/*.gguf
+*.gguf
+work/
+android/app-src/local.properties
+android/app-src/.gradle/
+android/app-src/app/build/
+*.jks
+# Local environments / IDE
+.venv/
+.idea/
+.DS_Store

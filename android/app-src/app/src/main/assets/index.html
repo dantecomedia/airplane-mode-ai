@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Airplane Mode AI</title>
+<style>
+  :root {
+    --bg: #0e1014; --side: #0a0c0f; --surface: #171a21; --surface2: #20242d; --hover: #1b1f27; --line: #272c37;
+    --text: #eceef2; --muted: #9aa2b1; --faint: #687083;
+    --accent: #8b6cf6; --accent-soft: rgba(139,108,246,.15); --accent-text: #bba8ff;
+    --good: #34d399; --warn: #fbbf24; --bad: #f87171;
+    --sidebar: min(300px, 86vw);
+  }
+  *, *::before, *::after { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; height: 100%; width: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere;
+    -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+  button:disabled { opacity: .45; cursor: default; }
+  input, textarea { font: inherit; color: var(--text); }
+  .hidden { display: none !important; }
+  svg { display: block; }
+
+  /* ---------- layout ---------- */
+  #app { position: fixed; inset: 0; display: flex; overflow: hidden; }
+  #sidebar { width: var(--sidebar); flex: none; background: var(--side); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 30;
+    transform: translateX(-102%); transition: transform .22s ease; }
+  #sidebar.open { transform: none; }
+  #scrim { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 25; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  #scrim.show { opacity: 1; pointer-events: auto; }
+  #main { flex: 1; display: flex; flex-direction: column; height: 100%; position: relative; }
+  @media (min-width: 820px) {
+    #sidebar { position: relative; transform: none; transition: none; }
+    #scrim { display: none; }
+    .menu-btn { display: none !important; }
+  }
+
+  .topbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px; min-height: 56px; }
+  .iconbtn { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px; color: var(--muted); }
+  .iconbtn:active, .iconbtn:hover { background: var(--hover); color: var(--text); }
+  .iconbtn svg { width: 22px; height: 22px; }
+
+  /* ---------- sidebar ---------- */
+  .side-top { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .newchat { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; font-weight: 600; width: 100%; }
+  .newchat:active, .newchat:hover { background: var(--hover); }
+  .newchat svg { width: 20px; height: 20px; color: var(--muted); }
+  .search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 12px; background: var(--surface); }
+  .search svg { width: 18px; height: 18px; color: var(--faint); flex: none; }
+  .search input { flex: 1; background: none; border: 0; outline: none; padding: 10px 0; font-size: 15px; }
+  .chatlist { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+  .group { font-size: 12px; font-weight: 650; color: var(--faint); padding: 14px 10px 6px; }
+  .item { display: flex; align-items: center; border-radius: 10px; }
+  .item.active { background: var(--surface2); }
+  .item:not(.active):active, .item:not(.active):hover { background: var(--hover); }
+  .item .open { flex: 1; text-align: left; padding: 10px 10px; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .more { width: 36px; height: 36px; display: grid; place-items: center; color: var(--faint); border-radius: 8px; flex: none; }
+  .item .more svg { width: 18px; height: 18px; }
+  .empty-list { color: var(--faint); font-size: 14px; padding: 18px 12px; }
+  .side-foot { border-top: 1px solid var(--line); padding: 8px; }
+  .side-foot button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 12px; text-align: left; }
+  .side-foot button:active, .side-foot button:hover { background: var(--hover); }
+  .side-foot .sub { font-size: 12.5px; color: var(--faint); }
+
+  /* ---------- chat ---------- */
+  .model-switch { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 12px; font-weight: 650; font-size: 17px; max-width: 60vw; }
+  .model-switch:active, .model-switch:hover { background: var(--hover); }
+  .model-switch span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model-switch svg { width: 16px; height: 16px; color: var(--faint); flex: none; }
+  .spacer { flex: 1; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; margin-left: 4px; }
+  .status-dot.ready { background: var(--good); } .status-dot.loading { background: var(--warn); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .tps { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 6px; }
+
+  .banner { margin: 0 12px 8px; padding: 10px 14px; border-radius: 14px; background: var(--surface); font-size: 14px; color: var(--muted);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .banner .grow { flex: 1; }
+  .banner.error { color: #fecaca; background: rgba(248,113,113,.12); }
+  .mini-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--surface2); border-top-color: var(--accent); animation: spin .9s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #scroll { flex: 1; overflow-y: auto; overflow-x: hidden; }
+  .thread { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 16px 24px; }
+  .turn { margin: 18px 0; }
+  .turn.user { display: flex; flex-direction: column; align-items: flex-end; }
+  .ububble { max-width: 85%; background: var(--surface2); padding: 10px 16px; border-radius: 22px; white-space: pre-wrap; font-size: 15.5px; }
+  .abody { font-size: 15.5px; }
+  .abody p { margin: 0 0 12px; } .abody > :last-child { margin-bottom: 0; }
+  .abody h3 { font-size: 17px; margin: 18px 0 8px; }
+  .abody ul, .abody ol { margin: 4px 0 12px; padding-left: 24px; }
+  .abody li { margin: 4px 0; }
+  .abody code { font: 13.5px/1.5 ui-monospace, Menlo, monospace; background: var(--surface2); padding: 1px 6px; border-radius: 6px; }
+  .codeblock { margin: 10px 0 14px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #08090c; }
+  .codehead { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: var(--surface); font-size: 12px; color: var(--faint); }
+  .codehead button { font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 0; }
+  .codeblock pre { margin: 0; padding: 12px; overflow-x: auto; }
+  .codeblock code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; font-size: 13px; }
+  .abody table { border-collapse: collapse; margin: 8px 0 14px; display: block; overflow-x: auto; font-size: 14px; }
+  .abody th, .abody td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
+  .abody th { background: var(--surface); }
+  .thinkbox { margin-bottom: 10px; font-size: 14px; color: var(--muted); }
+  .thinkbox summary { cursor: pointer; color: var(--faint); font-size: 13.5px; list-style: none; display: flex; align-items: center; gap: 6px; }
+  .thinkbox summary::-webkit-details-marker { display: none; }
+  .thinkbox .tt { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 0 4px 12px; margin-top: 6px; }
+  .actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; color: var(--faint); flex-wrap: wrap; }
+  .actions button { height: 34px; padding: 0 8px; border-radius: 8px; display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+  .actions button:active, .actions button:hover { background: var(--hover); }
+  .actions svg { width: 16px; height: 16px; }
+  .actions .stat { font-size: 12px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+  .turn.user .actions { justify-content: flex-end; }
+  .editbox { width: 100%; max-width: 85%; background: var(--surface2); border-radius: 18px; padding: 10px; }
+  .editbox textarea { width: 100%; background: none; border: 0; outline: none; resize: none; font-size: 15.5px; }
+  .editbox .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  .cursor::after { content: "▍"; color: var(--accent-text); animation: pulse 1s infinite; }
+  .typing span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); margin-right: 4px; animation: blink 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  .welcome { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 24px 16px; max-width: 760px; margin: 0 auto; }
+  .welcome h2 { font-size: 26px; text-align: center; margin: 0 0 6px; letter-spacing: -.01em; }
+  .welcome .tagline { text-align: center; color: var(--faint); font-size: 13.5px; margin: 0 0 22px; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .chip { text-align: left; padding: 13px 15px; border-radius: 16px; border: 1px solid var(--line); font-size: 14.5px; }
+  .chip:active, .chip:hover { background: var(--hover); }
+  .chip small { display: block; color: var(--faint); font-size: 13px; }
+
+  .tobottom { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; width: 38px; height: 38px; border-radius: 50%;
+    background: var(--surface2); border: 1px solid var(--line); display: grid; place-items: center; color: var(--text); z-index: 5; }
+  .tobottom svg { width: 18px; height: 18px; }
+
+  .composer { flex: none; padding: 6px 12px 12px; }
+  .cbox { max-width: 760px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: 26px; padding: 6px 6px 6px 8px; }
+  .cbox:focus-within { border-color: #3a4050; }
+  .cbox textarea { display: block; width: 100%; resize: none; background: none; border: 0; outline: none; font-size: 16px; line-height: 1.45; padding: 8px 10px 4px; max-height: 180px; }
+  .crow { display: flex; align-items: center; gap: 6px; }
+  .toggle { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--muted); }
+  .toggle svg { width: 16px; height: 16px; }
+  .toggle.on { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
+  .send { width: 40px; height: 40px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; flex: none; }
+  .send:disabled { background: var(--surface2); color: var(--faint); opacity: 1; }
+  .send svg { width: 20px; height: 20px; }
+  .hint { text-align: center; font-size: 11.5px; color: var(--faint); margin-top: 6px; }
+
+  /* ---------- settings page ---------- */
+  #settings { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+  #settings .topbar { border-bottom: 1px solid var(--line); }
+  #settings .title { flex: 1; font-weight: 650; font-size: 17px; }
+  .sbody { flex: 1; overflow-y: auto; }
+  .sinner { max-width: 720px; margin: 0 auto; padding: 8px 16px 32px; }
+  .hero { padding: 14px 2px 4px; } .hero h1 { margin: 0 0 6px; font-size: 25px; line-height: 1.2; } .hero p { margin: 0; color: var(--muted); font-size: 15px; }
+  .stitle { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .07em; color: var(--faint); margin: 24px 2px 10px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 10px; }
+  .card.selected { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); }
+  .mhead { display: flex; gap: 12px; align-items: flex-start; }
+  .radio { flex: none; width: 22px; height: 22px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--faint); display: grid; place-items: center; }
+  .selected .radio { border-color: var(--accent); } .selected .radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .mname { font-weight: 650; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
+  .mdesc { color: var(--muted); font-size: 14px; margin-top: 2px; } .mmeta { color: var(--faint); font-size: 12.5px; margin-top: 4px; }
+  .macts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border-radius: 12px;
+    font-weight: 600; font-size: 14.5px; background: var(--surface2); border: 1px solid var(--line); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--bad); background: transparent; }
+  .btn.wide { width: 100%; min-height: 48px; font-size: 16px; }
+  .progress { height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; margin-top: 12px; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .ptext { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .link { color: var(--accent-text); font-weight: 600; font-size: 14px; padding: 6px 2px; }
+  .note { font-size: 14px; color: var(--muted); padding: 10px 12px; border-radius: 12px; background: var(--surface2); margin: 10px 0; }
+  .note.error { color: #fecaca; background: rgba(248,113,113,.12); } .note.ok { color: #a7f3d0; background: rgba(52,211,153,.10); }
+  .setting { padding: 12px 0; border-top: 1px solid var(--line); } .setting:first-child { border-top: 0; padding-top: 0; }
+  .setting b { display: block; font-size: 15px; } .setting span { display: block; font-size: 13px; color: var(--muted); margin: 2px 0 10px; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; background: var(--surface2); border-radius: 12px; }
+  .seg button { min-height: 38px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .kv { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14px; padding: 4px 0; }
+  .kv span:first-child { color: var(--muted); }
+  pre.log { margin: 8px 0 0; padding: 10px; font: 11px/1.45 ui-monospace, Menlo, monospace; color: var(--muted); background: #08090c; border-radius: 10px;
+    white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; }
+
+  /* ---------- sheets & dialogs ---------- */
+  .layer { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+  .layer.center { align-items: center; padding: 20px; }
+  .sheet { width: 100%; max-width: 520px; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 8px 16px; }
+  .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 4px auto 10px; }
+  .sheet .stitle2 { font-size: 13px; color: var(--faint); padding: 4px 14px 8px; font-weight: 600; }
+  .sheet button.opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; border-radius: 12px; font-size: 15.5px; }
+  .sheet button.opt:active, .sheet button.opt:hover { background: var(--hover); }
+  .sheet button.opt svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+  .sheet button.opt .sub { display: block; font-size: 12.5px; color: var(--faint); }
+  .sheet button.opt.danger, .sheet button.opt.danger svg { color: var(--bad); }
+  .dialog { width: 100%; max-width: 400px; background: var(--surface); border-radius: 20px; padding: 20px; }
+  .dialog h3 { margin: 0 0 8px; font-size: 18px; } .dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14.5px; }
+  .dialog input { width: 100%; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; outline: none; margin-bottom: 16px; font-size: 16px; }
+  .dialog input:focus { border-color: var(--accent); }
+  .dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+  .toast { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); background: var(--surface2); border: 1px solid var(--line); padding: 9px 16px;
+    border-radius: 999px; font-size: 14px; z-index: 70; max-width: calc(100vw - 32px); text-align: center; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- =============== SIDEBAR =============== -->
+  <aside id="sidebar">
+    <div class="side-top">
+      <button class="newchat" id="sideNew"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>New chat</button>
+      <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="searchIn" placeholder="Search chats" autocomplete="off"></label>
+    </div>
+    <div class="chatlist" id="chatList"></div>
+    <div class="side-foot">
+      <button id="openSettings">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted)"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+        <div style="flex:1"><div>Models &amp; settings</div><div class="sub" id="sideStatus">Engine off</div></div>
+        <span class="status-dot" id="sideDot"></span>
+      </button>
+    </div>
+  </aside>
+  <div id="scrim"></div>
+
+  <!-- =============== MAIN CHAT =============== -->
+  <main id="main">
+    <div class="topbar">
+      <button class="iconbtn menu-btn" id="menuBtn" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg></button>
+      <button class="model-switch" id="modelSwitch"><span id="modelName">Airplane Mode AI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      <span class="status-dot" id="topDot"></span>
+      <div class="spacer"></div>
+      <span class="tps" id="tps"></span>
+      <button class="iconbtn" id="topNew" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
+    </div>
+    <div id="banner" class="banner hidden"></div>
+    <div id="scroll"><div id="thread"></div></div>
+    <button class="tobottom hidden" id="toBottom" aria-label="Scroll to bottom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg></button>
+    <div class="composer">
+      <div class="cbox">
+        <textarea id="input" rows="1" placeholder="Message"></textarea>
+        <div class="crow">
+          <button class="toggle" id="thinkBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg>Think</button>
+          <div class="spacer"></div>
+          <button class="send" id="sendBtn" aria-label="Send"></button>
+        </div>
+      </div>
+      <div class="hint">Airplane Mode AI runs on this phone, offline. It can make mistakes.</div>
+    </div>
+  </main>
+</div>
+
+<!-- =============== SETTINGS =============== -->
+<section id="settings" class="hidden">
+  <div class="topbar">
+    <button class="iconbtn" id="settingsBack" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="title">Models &amp; settings</div>
+  </div>
+  <div class="sbody"><div class="sinner">
+    <div class="hero" id="hero"><h1>✈️ Airplane Mode AI</h1><p>Private AI that lives on your phone. Download a model once (about 3 minutes on Wi-Fi); after that it works fully offline, even in airplane mode.</p></div>
+    <div class="stitle">Models</div>
+    <div id="models"></div>
+    <button class="link" id="importBtn">Already have a .gguf file? Import it</button>
+    <div id="setNote" class="note hidden"></div>
+
+    <div class="stitle">Speed</div>
+    <div class="card">
+      <div class="setting"><b>Speed boost</b><span>Drafts several words at once and checks them together. Same answers, faster.</span>
+        <div class="seg" data-key="draft"><button data-v="0">Off</button><button data-v="2">Low</button><button data-v="3">High</button></div></div>
+      <div class="setting"><b>CPU cores</b><span>6 is usually fastest. 8 heats the phone sooner.</span>
+        <div class="seg" data-key="threads"><button data-v="4">4</button><button data-v="6">6</button><button data-v="8">8</button></div></div>
+      <div class="setting"><b>Memory</b><span>How much of a conversation it can remember.</span>
+        <div class="seg" data-key="ctx"><button data-v="4096">Short</button><button data-v="8192">Normal</button><button data-v="16384">Long</button></div></div>
+      <div id="applyRow" class="hidden" style="margin-top:12px"><button class="btn primary wide" id="applyBtn">Restart engine to apply</button></div>
+    </div>
+
+    <div class="stitle">Engine</div>
+    <div class="card">
+      <div class="kv"><span>Status</span><span id="engState">Off</span></div>
+      <div class="kv"><span>Phone temperature</span><span id="heat">Normal</span></div>
+      <div class="kv"><span>Device</span><span id="dev"></span></div>
+      <div class="macts">
+        <button class="btn" id="benchBtn">Run speed test</button>
+        <button class="btn" id="engineBtn">Start</button>
+      </div>
+      <div id="benchOut" class="note hidden"></div>
+      <details style="margin-top:10px"><summary style="font-size:13px;color:var(--faint)">Technical log</summary><pre class="log" id="log">No output yet.</pre></details>
+    </div>
+
+    <div class="stitle">Data</div>
+    <div class="card">
+      <div class="kv"><span>Saved chats</span><span id="chatCount">0</span></div>
+      <div class="macts"><button class="btn danger" id="deleteAll">Delete all chats</button></div>
+    </div>
+  </div></div>
+</section>
+
+<div id="layer" class="layer hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const N = window.Native;
+const $ = id => document.getElementById(id);
+const HF = "https://huggingface.co/iamrahulinc/Qwen3.5-4B-Mobile-GGUF/resolve/main/";
+const CATALOG = [
+  { file: "qwen3.5-4b-B-mobile-mix.gguf", title: "Balanced", badge: "Recommended", desc: "Best quality for its size. The one to use.", size: 2799221600 },
+  { file: "qwen3.5-4b-A-q4_0-speed.gguf", title: "Fastest", desc: "About 15% faster, with slightly lower quality.", size: 2453795680 },
+  { file: "qwen3.5-4b-C-q4_k_m-ref.gguf", title: "Standard", desc: "Classic Q4_K_M build, for comparison.", size: 2815892320 },
+];
+const IC = {
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
+  regen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>',
+  cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg>',
+};
+const SUGGESTIONS = [
+  ["Explain", "How do vaccines train the immune system?"],
+  ["Write", "A polite email asking to move our meeting to Friday"],
+  ["Plan", "A simple 3-day beginner workout plan"],
+  ["Code", "A Python script that renames .jpg files by date taken"],
+];
+
+// ================= state =================
+const DEFAULTS = { draft: 3, threads: 6, ctx: 8192, model: "", think: false, current: "" };
+let S = Object.assign({}, DEFAULTS, parse(N.getSettings()));
+if (S.draft > 3) S.draft = 3; if (S.ctx > 16384) S.ctx = 16384;
+let engine = "off", appliedKey = "", engineError = "";
+let dl = { name: N.downloadingName ? N.downloadingName() : "", done: 0, total: 0, bps: 0 };
+let chats = loadChats();
+let current = chats.find(c => c.id === S.current) || null;   // null = new, unsaved chat
+let busy = false, abortCtl = null, search = "";
+
+function parse(s) { try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
+function save() { N.saveSettings(JSON.stringify(S)); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function gb(b) { return (b / 1e9).toFixed(1) + " GB"; }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function friendly(name) { const c = CATALOG.find(m => m.file === name); return c ? c.title : (name || "").replace(/\.gguf$/, ""); }
+function settingsKey() { return [S.model, S.draft, S.threads, S.ctx].join("|"); }
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("hidden"), 2000); }
+
+function loadChats() { const d = parse(N.readChats ? N.readChats() : ""); return Array.isArray(d.chats) ? d.chats : []; }
+let saveTimer = null;
+function persist(now) {
+  clearTimeout(saveTimer);
+  const write = () => N.writeChats(JSON.stringify({ version: 1, chats }));
+  if (now) write(); else saveTimer = setTimeout(write, 500);
+}
+
+// ================= sidebar & history =================
+function openSidebar(open) { $("sidebar").classList.toggle("open", open); $("scrim").classList.toggle("show", open); if (!open) $("searchIn").blur(); }
+$("menuBtn").onclick = () => openSidebar(true);
+$("scrim").onclick = () => openSidebar(false);
+$("searchIn").oninput = e => { search = e.target.value.trim().toLowerCase(); renderList(); };
+
+function groupLabel(ts) {
+  const d = new Date(ts), now = new Date();
+  const day = 864e5, start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (ts >= start) return "Today";
+  if (ts >= start - day) return "Yesterday";
+  if (ts >= start - 7 * day) return "Previous 7 days";
+  if (ts >= start - 30 * day) return "Previous 30 days";
+  return d.toLocaleString(undefined, { month: "long", year: "numeric" });
+}
+
+function renderList() {
+  const list = $("chatList");
+  let items = [...chats].sort((a, b) => b.updated - a.updated);
+  if (search) items = items.filter(c => (c.title || "").toLowerCase().includes(search) || c.messages.some(m => (m.content || "").toLowerCase().includes(search)));
+  if (!items.length) { list.innerHTML = `<div class="empty-list">${search ? "No chats match your search." : "Your conversations will appear here."}</div>`; return; }
+  let html = "", last = "";
+  for (const c of items) {
+    const g = groupLabel(c.updated);
+    if (g !== last) { html += `<div class="group">${esc(g)}</div>`; last = g; }
+    html += `<div class="item${current && current.id === c.id ? " active" : ""}" data-id="${c.id}"><button class="open">${esc(c.title || "New chat")}</button><button class="more" aria-label="Options">${IC.more}</button></div>`;
+  }
+  list.innerHTML = html;
+  list.querySelectorAll(".item").forEach(el => {
+    const id = el.dataset.id;
+    el.querySelector(".open").onclick = () => { openChat(id); openSidebar(false); };
+    el.querySelector(".more").onclick = () => chatMenu(id);
+    let t; el.addEventListener("touchstart", () => { t = setTimeout(() => chatMenu(id), 550); }, { passive: true });
+    el.addEventListener("touchend", () => clearTimeout(t)); el.addEventListener("touchmove", () => clearTimeout(t), { passive: true });
+  });
+  $("chatCount").textContent = chats.length;
+}
+
+function chatMenu(id) {
+  const c = chats.find(x => x.id === id); if (!c) return;
+  sheet(`<div class="stitle2">${esc(c.title || "New chat")}</div>
+    <button class="opt" data-a="rename">${IC.edit}Rename</button>
+    <button class="opt danger" data-a="delete">${IC.trash}Delete</button>`, a => {
+    if (a === "rename") dialogInput("Rename chat", c.title || "", v => { c.title = v.trim() || c.title; persist(true); renderList(); renderHeader(); });
+    if (a === "delete") confirmDialog("Delete chat?", `"${c.title || "New chat"}" will be deleted from this phone.`, "Delete", () => deleteChat(id));
+  });
+}
+
+function deleteChat(id) {
+  chats = chats.filter(c => c.id !== id);
+  if (current && current.id === id) newChat();
+  persist(true); renderList(); toast("Chat deleted");
+}
+
+function newChat() {
+  if (busy) abortCtl?.abort();
+  current = null; S.current = ""; save();
+  renderThread(); renderList(); openSidebar(false);
+  setTimeout(() => $("input").focus(), 100);
+}
+$("sideNew").onclick = newChat; $("topNew").onclick = newChat;
+
+function openChat(id) {
+  if (busy) abortCtl?.abort();
+  current = chats.find(c => c.id === id) || null;
+  S.current = current ? current.id : ""; save();
+  renderThread(); renderList(); scrollToBottom(true);
+}
+
+// ================= markdown =================
+function inline(s) {
+  return esc(s).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<i>$2</i>").replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, "$1<i>$2</i>");
+}
+function md(text, streaming) {
+  const parts = text.split(/```/);
+  let out = "";
+  parts.forEach((part, i) => {
+    if (i % 2) {
+      const nl = part.indexOf("\n"); const lang = nl >= 0 ? part.slice(0, nl).trim() : ""; const code = (nl >= 0 ? part.slice(nl + 1) : part).replace(/\n$/, "");
+      out += `<div class="codeblock"><div class="codehead"><span>${esc(lang || "code")}</span><button data-code>Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+      return;
+    }
+    const lines = part.split("\n"); let para = [], list = null, table = null;
+    const flushP = () => { if (para.length) { out += `<p>${para.map(inline).join("<br>")}</p>`; para = []; } };
+    const flushL = () => { if (list) { out += `<${list.t}>${list.items.map(x => `<li>${inline(x)}</li>`).join("")}</${list.t}>`; list = null; } };
+    const flushT = () => { if (table) { const [h, ...rows] = table.filter(r => !/^\s*\|?\s*:?-{2,}/.test(r.join("|"))); out += `<table><tr>${h.map(c => `<th>${inline(c)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`; table = null; } };
+    for (const l of lines) {
+      let m;
+      if (!l.trim()) { flushP(); flushL(); flushT(); continue; }
+      if (/^\s*\|.*\|\s*$/.test(l)) { flushP(); flushL(); (table = table || []).push(l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim())); continue; }
+      flushT();
+      if ((m = l.match(/^\s*#{1,6}\s+(.*)/))) { flushP(); flushL(); out += `<h3>${inline(m[1])}</h3>`; }
+      else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { flushP(); if (!list || list.t !== "ul") { flushL(); list = { t: "ul", items: [] }; } list.items.push(m[1]); }
+      else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { flushP(); if (!list || list.t !== "ol") { flushL(); list = { t: "ol", items: [] }; } list.items.push(m[1]); }
+      else if (/^\s*(---|\*\*\*)\s*$/.test(l)) { flushP(); flushL(); out += "<hr style='border:0;border-top:1px solid var(--line);margin:14px 0'>"; }
+      else { flushL(); para.push(l); }
+    }
+    flushP(); flushL(); flushT();
+  });
+  return out;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-code]"); if (!b) return;
+  N.copy(b.closest(".codeblock").querySelector("code").textContent); b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500);
+});
+
+// ================= thread rendering =================
+function renderHeader() {
+  $("modelName").textContent = S.model ? friendly(S.model) : "Airplane Mode AI";
+  for (const id of ["topDot", "sideDot"]) $(id).className = "status-dot " + (engine === "ready" ? "ready" : engine === "loading" ? "loading" : "");
+  $("sideStatus").textContent = engine === "ready" ? `${friendly(S.model)} is running` : engine === "loading" ? "Starting…" : (S.model ? "Engine off" : "No model yet");
+}
+
+function renderBanner() {
+  const b = $("banner");
+  if (!S.model) { b.className = "banner"; b.innerHTML = `<span class="grow">Download a model to start chatting.</span><button class="btn primary" id="bGet">Get started</button>`; $("bGet").onclick = openSettings; return; }
+  if (engineError) { b.className = "banner error"; b.innerHTML = `<span class="grow">${esc(engineError)}</span><button class="btn" id="bRetry">Retry</button>`; $("bRetry").onclick = startEngine; return; }
+  if (engine === "loading") { b.className = "banner"; b.innerHTML = `<span class="mini-spin"></span><span class="grow">Starting ${esc(friendly(S.model))}… this takes 10–20 seconds.</span>`; return; }
+  if (engine === "off") { b.className = "banner"; b.innerHTML = `<span class="grow">The model is stopped.</span><button class="btn primary" id="bStart">Start</button>`; $("bStart").onclick = startEngine; return; }
+  b.className = "banner hidden";
+}
+
+function renderThread() {
+  const th = $("thread");
+  if (!current || !current.messages.length) {
+    th.innerHTML = `<div class="welcome"><h2>What can I help with?</h2><p class="tagline">✈️ Airplane Mode AI · works fully offline</p><div class="chips">${SUGGESTIONS.map((s, i) => `<button class="chip" data-i="${i}"><small>${esc(s[0])}</small>${esc(s[1])}</button>`).join("")}</div></div>`;
+    th.querySelectorAll(".chip").forEach(c => c.onclick = () => { $("input").value = SUGGESTIONS[c.dataset.i][1]; send(); });
+    $("tps").textContent = "";
+    return;
+  }
+  th.innerHTML = `<div class="thread">${current.messages.map((m, i) => turnHTML(m, i)).join("")}</div>`;
+  wireTurns();
+}
+
+function turnHTML(m, i) {
+  const last = i === current.messages.length - 1;
+  if (m.role === "user") {
+    return `<div class="turn user" data-i="${i}"><div class="ububble">${esc(m.content)}</div>
+      <div class="actions"><button data-act="copy">${IC.copy}</button><button data-act="edit">${IC.edit}</button></div></div>`;
+  }
+  const think = m.thinking ? `<details class="thinkbox"><summary>💭 Thought process</summary><div class="tt">${esc(m.thinking)}</div></details>` : "";
+  const st = m.stats ? `<span class="stat">${m.stats.tps.toFixed(1)} tok/s</span>` : "";
+  return `<div class="turn bot" data-i="${i}"><div class="abody">${think}${md(m.content || (m.stopped ? "_Stopped._" : ""))}</div>
+    <div class="actions"><button data-act="copy">${IC.copy}Copy</button>${last ? `<button data-act="regen">${IC.regen}Retry</button>` : ""}${st}</div></div>`;
+}
+
+function wireTurns() {
+  $("thread").querySelectorAll(".turn").forEach(el => {
+    const i = +el.dataset.i, m = current.messages[i];
+    el.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
+      const a = b.dataset.act;
+      if (a === "copy") { N.copy(m.content); toast("Copied"); }
+      if (a === "regen") regenerate();
+      if (a === "edit") editMessage(el, i);
+    });
+  });
+}
+
+function editMessage(el, i) {
+  if (busy) return;
+  const m = current.messages[i];
+  el.innerHTML = `<div class="editbox"><textarea rows="3">${esc(m.content)}</textarea><div class="row"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Send</button></div></div>`;
+  const ta = el.querySelector("textarea"); ta.focus(); ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
+  el.querySelector("[data-x]").onclick = renderThread;
+  el.querySelector("[data-ok]").onclick = () => {
+    const v = ta.value.trim(); if (!v) return;
+    current.messages = current.messages.slice(0, i);
+    sendText(v);
+  };
+}
+
+function regenerate() {
+  if (busy || !current) return;
+  const msgs = current.messages;
+  if (msgs.length && msgs[msgs.length - 1].role === "assistant") msgs.pop();
+  if (!msgs.length || msgs[msgs.length - 1].role !== "user") return;
+  generate();
+}
+
+// ================= scrolling =================
+let stick = true;
+$("scroll").addEventListener("scroll", () => {
+  const s = $("scroll"); const gap = s.scrollHeight - s.scrollTop - s.clientHeight;
+  stick = gap < 80; $("toBottom").classList.toggle("hidden", gap < 300);
+});
+function scrollToBottom(force) { const s = $("scroll"); if (force || stick) s.scrollTop = s.scrollHeight; }
+$("toBottom").onclick = () => { stick = true; scrollToBottom(true); };
+
+// ================= composer =================
+const input = $("input");
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; updateSend(); }
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 820) { e.preventDefault(); send(); } });
+function updateSend() {
+  const b = $("sendBtn"); b.innerHTML = busy ? IC.stop : IC.send;
+  b.disabled = !busy && !input.value.trim();
+  $("thinkBtn").classList.toggle("on", !!S.think);
+}
+$("sendBtn").onclick = () => busy ? abortCtl?.abort() : send();
+$("thinkBtn").onclick = () => { S.think = !S.think; save(); updateSend(); toast(S.think ? "Thinking on: smarter, slower" : "Thinking off"); };
+
+function send() { const t = input.value.trim(); if (!t || busy) return; input.value = ""; autosize(); sendText(t); }
+
+function sendText(text) {
+  if (!S.model) { openSettings(); return; }
+  if (!current) {
+    current = { id: uid(), title: "", created: Date.now(), updated: Date.now(), messages: [] };
+    chats.push(current); S.current = current.id; save();
+  }
+  current.messages.push({ role: "user", content: text });
+  current.updated = Date.now();
+  if (!current.title) current.title = text.replace(/\s+/g, " ").slice(0, 48);
+  persist(); renderList();
+  generate();
+}
+
+// Keep the request inside the model's memory: newest messages first, within ~3 chars/token.
+function contextMessages(msgs) {
+  const budget = Math.floor(S.ctx * 3 * 0.75);
+  const out = []; let used = 0;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const c = msgs[i].content || ""; if (out.length && used + c.length > budget) break;
+    out.unshift({ role: msgs[i].role, content: c }); used += c.length;
+  }
+  return out;
+}
+
+async function generate() {
+  renderThread();
+  const chat = current;
+  const msg = { role: "assistant", content: "", thinking: "" };
+  chat.messages.push(msg);
+  const th = $("thread").querySelector(".thread");
+  const el = document.createElement("div"); el.className = "turn bot";
+  el.innerHTML = `<div class="abody"><span class="typing"><span></span><span></span><span></span></span></div>`;
+  th.appendChild(el); stick = true; scrollToBottom(true);
+  const body = el.querySelector(".abody");
+
+  if (engine !== "ready") {
+    body.innerHTML = '<span class="typing"><span></span><span></span><span></span></span> <span style="color:var(--faint);font-size:14px">Waiting for the model to start…</span>';
+    if (engine === "off") startEngine();
+    const t0 = Date.now();
+    while (engine !== "ready" && Date.now() - t0 < 120000) { await new Promise(r => setTimeout(r, 400)); if (engine === "off" && engineError) break; }
+    if (engine !== "ready") { msg.content = "⚠️ The model isn't running. Open Models & settings to start it."; finish(); return; }
+  }
+
+  busy = true; abortCtl = new AbortController(); updateSend();
+  let nTok = 0, tFirst = 0, timings = null;
+  try {
+    const r = await fetch("/v1/chat/completions", { method: "POST", signal: abortCtl.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: contextMessages(chat.messages.slice(0, -1)), stream: true, temperature: S.think ? 0.6 : 0.7, top_p: S.think ? 0.95 : 0.8,
+        max_tokens: S.think ? 6144 : 3072, chat_template_kwargs: { enable_thinking: !!S.think } }) });
+    if (!r.ok) throw new Error("The engine answered HTTP " + r.status);
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "", paint = 0;
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim(); if (data === "[DONE]") continue;
+        const j = parse(data); if (j.timings) timings = j.timings;
+        const d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
+        if (d.reasoning_content) { msg.thinking += d.reasoning_content; nTok++; }
+        if (d.content) { msg.content += d.content; nTok++; }
+        if ((d.content || d.reasoning_content) && !tFirst) tFirst = performance.now();
+      }
+      const now = performance.now();
+      if (now - paint > 60 && current === chat) {
+        paint = now;
+        const thinkLive = msg.thinking ? `<details class="thinkbox" ${msg.content ? "" : "open"}><summary>💭 ${msg.content ? "Thought process" : "Thinking…"}</summary><div class="tt">${esc(msg.thinking)}</div></details>` : "";
+        body.innerHTML = thinkLive + (msg.content ? `<div class="cursor">${md(msg.content, true)}</div>` : (msg.thinking ? "" : body.innerHTML));
+        if (tFirst && now > tFirst + 400) $("tps").textContent = (nTok / ((now - tFirst) / 1000)).toFixed(1) + " tok/s";
+        scrollToBottom();
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") msg.stopped = true;
+    else msg.content += (msg.content ? "\n\n" : "") + "⚠️ " + e.message;
+  }
+  const tps = timings && timings.predicted_per_second ? timings.predicted_per_second : (tFirst ? nTok / ((performance.now() - tFirst) / 1000) : 0);
+  if (tps) msg.stats = { tps, tokens: (timings && timings.predicted_n) || nTok };
+  if (!msg.thinking) delete msg.thinking;
+  finish(tps);
+
+  function finish(tps) {
+    busy = false; abortCtl = null; chat.updated = Date.now(); persist(true);
+    if (current === chat) { renderThread(); scrollToBottom(); if (tps) $("tps").textContent = tps.toFixed(1) + " tok/s"; }
+    renderList(); updateSend();
+    if (chat.messages.length === 2 && !chat.autoTitled && msg.content && !msg.stopped) autoTitle(chat);
+  }
+}
+
+// Ask the model for a short title after the first exchange, like a real chat app.
+async function autoTitle(chat) {
+  chat.autoTitled = true;
+  try {
+    const q = `Give a short title (3 to 6 words) for a conversation that starts with this message. Reply with the title only, no quotes.\n\n${chat.messages[0].content.slice(0, 600)}`;
+    const r = await fetch("/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: q }], max_tokens: 20, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } }) });
+    const j = await r.json();
+    let t = (((j.choices || [])[0] || {}).message || {}).content || "";
+    t = t.split("\n")[0].replace(/^["'*#\s]+|["'*.\s]+$/g, "").replace(/^title:\s*/i, "").slice(0, 60);
+    if (t.length > 2) { chat.title = t; persist(true); renderList(); }
+  } catch (e) {}
+}
+
+// ================= model picker sheet =================
+$("modelSwitch").onclick = () => {
+  const have = installed();
+  const rows = have.map(m => `<button class="opt" data-a="${esc(m.name)}">${IC.cube}<span style="flex:1">${esc(friendly(m.name))}<span class="sub">${gb(m.size)}${CATALOG.find(c => c.file === m.name)?.badge ? " · Recommended" : ""}</span></span>${m.name === S.model ? IC.check : ""}</button>`).join("");
+  sheet(`<div class="stitle2">Model</div>${rows || '<div class="stitle2">No models downloaded yet.</div>'}<button class="opt" data-a="__manage">⚙️&nbsp; Manage models &amp; settings</button>`, a => {
+    if (a === "__manage") { openSettings(); return; }
+    if (a !== S.model) { S.model = a; save(); renderHeader(); startEngine(); }
+  });
+};
+
+// ================= sheets & dialogs =================
+function closeLayer() { $("layer").className = "layer hidden"; $("layer").innerHTML = ""; }
+$("layer").addEventListener("click", e => { if (e.target === $("layer")) closeLayer(); });
+function sheet(html, onPick) {
+  const L = $("layer"); L.className = "layer"; L.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
+  L.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { closeLayer(); onPick(b.dataset.a); });
+}
+function dialogInput(title, value, ok) {
+  const L = $("layer"); L.className = "layer center";
+  L.innerHTML = `<div class="dialog"><h3>${esc(title)}</h3><input id="dlgIn" value="${esc(value)}" maxlength="80"><div class="row"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Save</button></div></div>`;
+  const inp = $("dlgIn"); inp.focus(); inp.select();
+  L.querySelector("[data-x]").onclick = closeLayer;
+  L.querySelector("[data-ok]").onclick = () => { const v = inp.value; closeLayer(); ok(v); };
+  inp.onkeydown = e => { if (e.key === "Enter") L.querySelector("[data-ok]").click(); };
+}
+function confirmDialog(title, text, action, ok) {
+  const L = $("layer"); L.className = "layer center";
+  L.innerHTML = `<div class="dialog"><h3>${esc(title)}</h3><p>${esc(text)}</p><div class="row"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok style="background:var(--bad);border-color:var(--bad)">${esc(action)}</button></div></div>`;
+  L.querySelector("[data-x]").onclick = closeLayer;
+  L.querySelector("[data-ok]").onclick = () => { closeLayer(); ok(); };
+}
+
+// ================= engine =================
+async function startEngine() {
+  if (!S.model) { openSettings(); return; }
+  engineError = "";
+  const err = N.start(JSON.stringify(S));
+  if (err) { engineError = err; engine = "off"; refreshAll(); return; }
+  engine = "loading"; appliedKey = settingsKey(); refreshAll();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 180000) {
+    const st = parse(N.status());
+    $("log").textContent = N.logs() || "No output yet.";
+    if (!st.running && Date.now() - t0 > 2500) { engine = "off"; engineError = `The model stopped while starting (${st.exit || "unknown error"}). See Models & settings › Technical log.`; refreshAll(); return; }
+    try { if ((await fetch("/health", { cache: "no-store" })).ok) { engine = "ready"; refreshAll(); return; } } catch (e) {}
+    await new Promise(r => setTimeout(r, 600));
+  }
+  engine = "off"; engineError = "The model took too long to start. See Models & settings › Technical log."; refreshAll();
+}
+function stopEngine() { N.stop(); engine = "off"; appliedKey = ""; refreshAll(); }
+
+function pollStatus() {
+  const st = parse(N.status());
+  if (!st.running && engine === "ready") { engine = "off"; appliedKey = ""; refreshAll(); }
+  const t = st.thermal || 0;
+  $("heat").textContent = ["Normal", "Warm", "Warm", "Hot", "Throttling", "Throttling", "Too hot"][t] || "Normal";
+  $("heat").style.color = t >= 3 ? "var(--bad)" : t >= 1 ? "var(--warn)" : "var(--good)";
+}
+
+function refreshAll() { renderHeader(); renderBanner(); renderSettings(); }
+
+// ================= settings page =================
+function installed() { const l = parse(N.listModels()); return Array.isArray(l) ? l : []; }
+function openSettings() { openSidebar(false); $("settings").classList.remove("hidden"); renderModels(); renderSettings(); }
+function closeSettings() { $("settings").classList.add("hidden"); refreshAll(); }
+$("openSettings").onclick = openSettings;
+$("settingsBack").onclick = closeSettings;
+function note(text, kind) { const el = $("setNote"); if (!text) { el.classList.add("hidden"); return; } el.className = "note " + (kind || ""); el.textContent = text; }
+
+function renderModels() {
+  const have = installed(), names = new Set(have.map(m => m.name));
+  if (S.model && !names.has(S.model)) S.model = "";
+  if (!S.model && have.length) S.model = (have.find(m => /mobile-mix/.test(m.name)) || have[0]).name;
+  save();
+  $("hero").classList.toggle("hidden", have.length > 0);
+  const rows = CATALOG.map(c => ({ ...c, installed: names.has(c.file) }));
+  for (const m of have) if (!CATALOG.some(c => c.file === m.name)) rows.push({ file: m.name, title: m.name.replace(/\.gguf$/, ""), desc: "Imported file", size: m.size, installed: true });
+  $("models").innerHTML = "";
+  for (const m of rows) {
+    const sel = m.installed && m.file === S.model, isDl = dl.name === m.file;
+    let acts = "";
+    if (isDl) {
+      const pct = dl.total ? Math.floor(dl.done * 100 / dl.total) : 0;
+      const eta = dl.bps > 0 && dl.total ? Math.ceil((dl.total - dl.done) / dl.bps / 60) : null;
+      acts = `<div class="progress"><div style="width:${pct}%"></div></div><div class="ptext"><span>${pct}% · ${gb(dl.done)} of ${gb(dl.total || m.size)}</span><span>${dl.bps ? (dl.bps / 1e6).toFixed(1) + " MB/s" : "Connecting…"}${eta !== null ? " · ~" + eta + " min left" : ""}</span></div><div class="macts"><button class="btn" data-act="cancel">Pause</button></div>`;
+    } else if (!m.installed) acts = `<div class="macts"><button class="btn primary" data-act="download" ${dl.name ? "disabled" : ""}>Download · ${gb(m.size)}</button></div>`;
+    else acts = `<div class="macts">${sel ? "" : '<button class="btn" data-act="use">Use this model</button>'}<button class="btn danger" data-act="delete">Delete</button></div>`;
+    const card = document.createElement("div");
+    card.className = "card" + (sel ? " selected" : "");
+    card.innerHTML = `<div class="mhead">${m.installed ? '<div class="radio"></div>' : ""}<div style="flex:1"><div class="mname">${esc(m.title)}${m.badge ? `<span class="badge">${m.badge}</span>` : ""}</div><div class="mdesc">${esc(m.desc)}</div><div class="mmeta">${gb(m.size)} · ${m.installed ? (sel ? "In use" : "Downloaded") : "Not downloaded"}</div></div></div>${acts}`;
+    if (m.installed) card.querySelector(".mhead").onclick = () => useModel(m.file);
+    card.querySelectorAll("[data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); modelAction(b.dataset.act, m); });
+    $("models").appendChild(card);
+  }
+}
+function useModel(name) { if (name === S.model) return; S.model = name; save(); renderModels(); if (engine !== "off") startEngine(); refreshAll(); }
+function modelAction(act, m) {
+  if (act === "download") {
+    if (N.freeGB() < m.size / 1e9 + 0.3) { note(`Not enough storage. Free up about ${gb(m.size + 3e8)} and try again.`, "error"); return; }
+    note(""); dl = { name: m.file, done: 0, total: m.size, bps: 0 }; N.downloadModel(HF + m.file, m.file); renderModels();
+  } else if (act === "cancel") N.cancelDownload();
+  else if (act === "use") useModel(m.file);
+  else if (act === "delete") confirmDialog("Delete model?", `${friendly(m.file)} (${gb(m.size)}) will be removed from this phone. You can download it again later.`, "Delete", () => {
+    if (!N.deleteModel(m.file)) { note("Stop the engine before deleting the model it's using.", "error"); return; }
+    toast("Model deleted"); renderModels(); refreshAll();
+  });
+}
+window.onDownloadProgress = (name, done, total, bps) => { dl = { name, done, total, bps }; if (!$("settings").classList.contains("hidden")) renderModels(); };
+window.onDownloadDone = (ok, msg) => {
+  dl = { name: "", done: 0, total: 0, bps: 0 };
+  if (ok) { const first = !S.model; S.model = msg; save(); note(`${friendly(msg)} is ready.`, "ok"); renderModels(); if (first || engine === "off") startEngine(); }
+  else { note(msg, /paused/i.test(msg) ? "" : "error"); renderModels(); }
+  refreshAll();
+};
+$("importBtn").onclick = () => { note("Choose the .gguf file…"); N.importModel(); };
+window.onImportProgress = (pct, name) => note(pct >= 0 ? `Copying ${name}… ${pct}%` : `Copying ${name}…`);
+window.onImportDone = (ok, msg) => { if (ok) { S.model = msg; save(); note(`Imported ${msg}.`, "ok"); } else note(msg, msg === "Cancelled" ? "" : "error"); renderModels(); refreshAll(); };
+
+function renderSettings() {
+  document.querySelectorAll(".seg").forEach(seg => {
+    const key = seg.dataset.key;
+    seg.querySelectorAll("button").forEach(b => {
+      b.classList.toggle("on", String(S[key]) === b.dataset.v);
+      b.onclick = () => { S[key] = parseInt(b.dataset.v, 10); save(); renderSettings(); };
+    });
+  });
+  $("applyRow").classList.toggle("hidden", !(engine !== "off" && appliedKey && appliedKey !== settingsKey()));
+  $("engState").textContent = engine === "ready" ? `Running · ${friendly(S.model)}` : engine === "loading" ? "Starting…" : "Off";
+  $("engineBtn").textContent = engine === "off" ? "Start" : "Stop";
+  $("engineBtn").disabled = !S.model || engine === "loading";
+  $("benchBtn").disabled = engine !== "ready";
+  $("chatCount").textContent = chats.length;
+}
+$("applyBtn").onclick = startEngine;
+$("engineBtn").onclick = () => engine === "off" ? startEngine() : stopEngine();
+$("deleteAll").onclick = () => confirmDialog("Delete all chats?", `All ${chats.length} conversations will be permanently deleted from this phone.`, "Delete all", () => {
+  chats = []; current = null; S.current = ""; save(); persist(true); renderList(); renderThread(); renderSettings(); toast("All chats deleted");
+});
+$("benchBtn").onclick = async () => {
+  const b = $("benchBtn"), out = $("benchOut"); b.disabled = true; out.className = "note"; out.textContent = "Running a 15-second test…";
+  try {
+    const r = await fetch("/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "Write a Python function that checks whether a string is a palindrome, with three unit tests." }],
+        max_tokens: 256, temperature: 0, chat_template_kwargs: { enable_thinking: false } }) });
+    const t = (await r.json()).timings || {};
+    out.innerHTML = `<b style="font-size:20px;color:var(--text)">${(t.predicted_per_second || 0).toFixed(1)} tok/s</b> writing · ${(t.prompt_per_second || 0).toFixed(0)} tok/s reading${t.draft_n ? ` · boost hit ${Math.round(100 * t.draft_n_accepted / t.draft_n)}%` : ""}`;
+  } catch (e) { out.textContent = "Test failed: " + e.message; }
+  b.disabled = engine !== "ready";
+};
+
+// ================= back button =================
+window.onBack = () => {
+  if (!$("layer").classList.contains("hidden")) { closeLayer(); return true; }
+  if (!$("settings").classList.contains("hidden")) { closeSettings(); return true; }
+  if ($("sidebar").classList.contains("open")) { openSidebar(false); return true; }
+  return false;
+};
+
+// ================= boot =================
+(function boot() {
+  const d = parse(N.deviceInfo());
+  $("dev").textContent = [d.device, d.ramGB ? d.ramGB + " GB RAM" : ""].filter(Boolean).join(" · ");
+  if (!installed().some(m => m.name === S.model)) { S.model = ""; renderModels(); }
+  updateSend(); renderList(); renderThread(); refreshAll();
+  setInterval(pollStatus, 2500); pollStatus();
+  scrollToBottom(true);
+  if (!S.model) { openSettings(); return; }                 // first run: download a model
+  if (parse(N.status()).running) {                          // engine still running from before
+    engine = "loading"; appliedKey = settingsKey(); refreshAll();
+    (async () => { for (let i = 0; i < 300; i++) { try { if ((await fetch("/health")).ok) { engine = "ready"; refreshAll(); return; } } catch (e) {} await new Promise(r => setTimeout(r, 600)); } engine = "off"; refreshAll(); })();
+  } else startEngine();                                     // open straight into a ready chat
+})();
+</script>
+</body>
+</html>
