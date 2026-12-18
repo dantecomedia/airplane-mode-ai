@@ -188,6 +188,7 @@ public class MainActivity extends Activity {
                 o.put("ramGB", Math.round(mi.totalMem / 1e9 * 10) / 10.0);
                 o.put("availGB", Math.round(mi.availMem / 1e9 * 10) / 10.0);
                 o.put("android", Build.VERSION.RELEASE);
+                o.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
                 return o.toString();
             } catch (Exception e) { return "{}"; }
         }

@@ -186,7 +186,7 @@
   /* ---------- sheets & dialogs ---------- */
   .layer { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
   .layer.center { align-items: center; padding: 20px; }
-  .sheet { width: 100%; max-width: 520px; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 8px 16px; }
+  .sheet { width: 100%; max-width: 520px; max-height: 82vh; overflow-y: auto; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 8px 16px; }
   .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 4px auto 10px; }
   .sheet .stitle2 { font-size: 13px; color: var(--faint); padding: 4px 14px 8px; font-weight: 600; }
   .sheet button.opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; border-radius: 12px; font-size: 15.5px; }
@@ -278,6 +278,7 @@
       <div class="kv"><span>Status</span><span id="engState">Off</span></div>
       <div class="kv"><span>Phone temperature</span><span id="heat">Normal</span></div>
       <div class="kv"><span>Device</span><span id="dev"></span></div>
+      <div class="kv"><span>App version</span><span id="appVer"></span></div>
       <div class="macts">
         <button class="btn" id="benchBtn">Run speed test</button>
         <button class="btn" id="engineBtn">Start</button>
@@ -669,10 +670,22 @@ async function autoTitle(chat) {
 
 // ================= model picker sheet =================
 $("modelSwitch").onclick = () => {
-  const have = installed();
-  const rows = have.map(m => `<button class="opt" data-a="${esc(m.name)}">${IC.cube}<span style="flex:1">${esc(friendly(m.name))}<span class="sub">${gb(m.size)}${CATALOG.find(c => c.file === m.name)?.badge ? " · " + esc(CATALOG.find(c => c.file === m.name).badge) : ""}</span></span>${m.name === S.model ? IC.check : ""}</button>`).join("");
-  sheet(`<div class="stitle2">Model</div>${rows || '<div class="stitle2">No models downloaded yet.</div>'}<button class="opt" data-a="__manage">⚙️&nbsp; Manage models &amp; settings</button>`, a => {
+  const have = installed(), names = new Set(have.map(m => m.name));
+  const badge = f => { const c = CATALOG.find(x => x.file === f); return c && c.badge ? " · " + esc(c.badge) : ""; };
+  const mine = have.map(m => `<button class="opt" data-a="${esc(m.name)}">${IC.cube}<span style="flex:1">${esc(friendly(m.name))}<span class="sub">${gb(m.size)}${badge(m.name)}</span></span>${m.name === S.model ? IC.check : ""}</button>`).join("");
+  const avail = CATALOG.filter(c => !names.has(c.file)).map(c => `<button class="opt" data-a="dl:${esc(c.file)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span style="flex:1">${esc(c.title)}<span class="sub">Download · ${gb(c.size)}${c.group === "small" ? " · experimental" : badge(c.file)}</span></span></button>`).join("");
+  sheet(`<div class="stitle2">Your models</div>${mine || '<div class="stitle2" style="font-weight:400">None downloaded yet.</div>'}
+    ${avail ? `<div class="stitle2" style="margin-top:8px">Available to download</div>${avail}` : ""}
+    <button class="opt" data-a="__manage">⚙️&nbsp; Models &amp; settings</button>`, a => {
     if (a === "__manage") { openSettings(); return; }
+    if (a.startsWith("dl:")) {
+      const c = CATALOG.find(x => x.file === a.slice(3)); if (!c) return;
+      openSettings();
+      if (dl.name) { note("Another download is in progress. Wait for it to finish, then try again.", "error"); return; }
+      modelAction("download", c);
+      setTimeout(() => { const card = [...document.querySelectorAll("#models .card")].find(el => el.textContent.includes(c.title)); card && card.scrollIntoView({ block: "center" }); }, 100);
+      return;
+    }
     if (a !== S.model) { S.model = a; save(); renderHeader(); startEngine(); }
   });
 };
@@ -837,6 +850,7 @@ window.onBack = () => {
 (function boot() {
   const d = parse(N.deviceInfo());
   $("dev").textContent = [d.device, d.ramGB ? d.ramGB + " GB RAM" : ""].filter(Boolean).join(" · ");
+  $("appVer").textContent = d.version || "–";
   if (!installed().some(m => m.name === S.model)) { S.model = ""; renderModels(); }
   updateSend(); renderList(); renderThread(); refreshAll();
   setInterval(pollStatus, 2500); pollStatus();
