@@ -157,6 +157,7 @@ Build it yourself (Linux x86-64): run `scripts/server_quantize.sh` once, then
 
 ### Low-bit experiment (1-, 2- and 3-bit)
 Smaller files are on Hugging Face in the [`low-bit/`](https://huggingface.co/iamrahulinc/Qwen3.5-4B-Mobile-GGUF/tree/main/low-bit) folder.
+You can also download them in the app: **☰ → Models & settings → Smaller downloads · experimental**.
 They're **smaller, not faster**: on an ARM64 Android emulator the 2-bit mobile file wrote 42.5 tok/s against 47.4 for the
 4-bit Balanced file, and read prompts 2.5× slower, because 2-bit weights take more arithmetic to unpack.
 

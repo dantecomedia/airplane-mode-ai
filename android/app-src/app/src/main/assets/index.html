@@ -305,6 +305,12 @@ const CATALOG = [
   { file: "qwen3.5-4b-B-mobile-mix.gguf", title: "Balanced", badge: "Recommended", desc: "Best quality for its size. The one to use.", size: 2799221600 },
   { file: "qwen3.5-4b-A-q4_0-speed.gguf", title: "Fastest", desc: "About 15% faster, with slightly lower quality.", size: 2453795680 },
   { file: "qwen3.5-4b-C-q4_k_m-ref.gguf", title: "Standard", desc: "Classic Q4_K_M build, for comparison.", size: 2815892320 },
+  // Smaller, lower-quality files (Hugging Face low-bit/ folder). Quality = extra perplexity vs. the original model.
+  { file: "qwen3.5-4b-3bit-iq3_xxs.gguf", path: "low-bit/", group: "small", title: "Compact 3-bit", badge: "Best small", desc: "Smaller download, still good answers. Quality −13%.", size: 1995422560 },
+  { file: "qwen3.5-4b-2bit-mobile.gguf", path: "low-bit/", group: "small", title: "Tiny 2-bit", desc: "Our phone-tuned 2-bit mix. Quality −19%.", size: 1938293600 },
+  { file: "qwen3.5-4b-2bit-q2_k.gguf", path: "low-bit/", group: "small", title: "Tiny 2-bit (standard)", desc: "Standard Q2_K, for comparison. Quality −20%.", size: 2018155360 },
+  { file: "qwen3.5-4b-2bit-iq2_m.gguf", path: "low-bit/", group: "small", title: "Smallest 2-bit", desc: "Smallest usable file. Quality −23%.", size: 1842969440 },
+  { file: "qwen3.5-4b-1bit-iq1_m-experimental.gguf", path: "low-bit/", group: "small", title: "1-bit experiment", badge: "Research", desc: "Fluent but often wrong. For curiosity only. Quality −184%.", size: 1540674400 },
 ];
 const IC = {
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
@@ -664,7 +670,7 @@ async function autoTitle(chat) {
 // ================= model picker sheet =================
 $("modelSwitch").onclick = () => {
   const have = installed();
-  const rows = have.map(m => `<button class="opt" data-a="${esc(m.name)}">${IC.cube}<span style="flex:1">${esc(friendly(m.name))}<span class="sub">${gb(m.size)}${CATALOG.find(c => c.file === m.name)?.badge ? " · Recommended" : ""}</span></span>${m.name === S.model ? IC.check : ""}</button>`).join("");
+  const rows = have.map(m => `<button class="opt" data-a="${esc(m.name)}">${IC.cube}<span style="flex:1">${esc(friendly(m.name))}<span class="sub">${gb(m.size)}${CATALOG.find(c => c.file === m.name)?.badge ? " · " + esc(CATALOG.find(c => c.file === m.name).badge) : ""}</span></span>${m.name === S.model ? IC.check : ""}</button>`).join("");
   sheet(`<div class="stitle2">Model</div>${rows || '<div class="stitle2">No models downloaded yet.</div>'}<button class="opt" data-a="__manage">⚙️&nbsp; Manage models &amp; settings</button>`, a => {
     if (a === "__manage") { openSettings(); return; }
     if (a !== S.model) { S.model = a; save(); renderHeader(); startEngine(); }
@@ -738,8 +744,16 @@ function renderModels() {
   $("hero").classList.toggle("hidden", have.length > 0);
   const rows = CATALOG.map(c => ({ ...c, installed: names.has(c.file) }));
   for (const m of have) if (!CATALOG.some(c => c.file === m.name)) rows.push({ file: m.name, title: m.name.replace(/\.gguf$/, ""), desc: "Imported file", size: m.size, installed: true });
+  rows.sort((x, y) => (x.group === "small") - (y.group === "small"));   // experimental group last
   $("models").innerHTML = "";
+  let shownSmallHeader = false;
   for (const m of rows) {
+    if (m.group === "small" && !shownSmallHeader) {
+      shownSmallHeader = true;
+      const h = document.createElement("div");
+      h.innerHTML = `<div class="stitle" style="margin-top:18px">Smaller downloads · experimental</div><div class="mdesc" style="margin:0 2px 10px">Smaller files with lower-quality answers. They are <b>not faster</b>: on phones they usually write at about the same speed and read long prompts more slowly. Good for testing or for phones short on storage.</div>`;
+      $("models").appendChild(h);
+    }
     const sel = m.installed && m.file === S.model, isDl = dl.name === m.file;
     let acts = "";
     if (isDl) {
@@ -760,7 +774,7 @@ function useModel(name) { if (name === S.model) return; S.model = name; save(); 
 function modelAction(act, m) {
   if (act === "download") {
     if (N.freeGB() < m.size / 1e9 + 0.3) { note(`Not enough storage. Free up about ${gb(m.size + 3e8)} and try again.`, "error"); return; }
-    note(""); dl = { name: m.file, done: 0, total: m.size, bps: 0 }; N.downloadModel(HF + m.file, m.file); renderModels();
+    note(""); dl = { name: m.file, done: 0, total: m.size, bps: 0 }; N.downloadModel(HF + (m.path || "") + m.file, m.file); renderModels();
   } else if (act === "cancel") N.cancelDownload();
   else if (act === "use") useModel(m.file);
   else if (act === "delete") confirmDialog("Delete model?", `${friendly(m.file)} (${gb(m.size)}) will be removed from this phone. You can download it again later.`, "Delete", () => {
