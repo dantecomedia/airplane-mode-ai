@@ -155,6 +155,22 @@ Build it yourself (Linux x86-64): run `scripts/server_quantize.sh` once, then
 | C – Q4_K_M reference | 2.7 GB | 9.511 | +1.4% |
 | A – Q4_0 speed | 2.3 GB | 9.704 | +3.4% |
 
+### Low-bit experiment (1-, 2- and 3-bit)
+Smaller files are on Hugging Face in the [`low-bit/`](https://huggingface.co/iamrahulinc/Qwen3.5-4B-Mobile-GGUF/tree/main/low-bit) folder.
+They're **smaller, not faster**: on an ARM64 Android emulator the 2-bit mobile file wrote 42.5 tok/s against 47.4 for the
+4-bit Balanced file, and read prompts 2.5× slower, because 2-bit weights take more arithmetic to unpack.
+
+| File | Size | PPL | vs. bf16 |
+|---|---|---|---|
+| 3-bit IQ3_XXS | 2.00 GB | 10.58 | +13% |
+| 2-bit mobile mix | 1.94 GB | 11.14 | +19% |
+| 2-bit Q2_K | 2.02 GB | 11.24 | +20% |
+| 2-bit IQ2_M | 1.84 GB | 11.57 | +23% |
+| 1-bit IQ1_M (experimental) | 1.54 GB | 26.68 | +184% |
+| 1-bit Q1_0 (not published) | 1.06 GB | 651,903 | unusable |
+
+Post-training quantization can't take a 16-bit-trained model to 1 bit. That needs quantization-aware training, as BitNet does.
+
 ### Steps (Termux route)
 1. **Mac:** `./scripts/01_mac_quantize.sh` (downloads ~9 GB, takes 30–60 min). Output goes to
    `models/`, along with `perplexity.txt` so you can compare quality.
